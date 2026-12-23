@@ -1,0 +1,83 @@
+#!/usr/bin/env lua
+
+local data_home = os.getenv("XDG_DATA_HOME") or (os.getenv("HOME") .. "/.local/share")
+package.path = data_home .. "/mansuit/lua/?.lua;" .. data_home .. "/mansuit/lua/?/init.lua;" .. package.path
+
+local env = require("env")
+local reload = require("reload")
+local paletteman = require("paletteman")
+local tplman = require("tplman")
+
+local function die(msg)
+	io.stderr:write("theman: " .. msg .. "\n")
+	os.exit(1)
+end
+
+local function print_help()
+	print([[
+usage: theman <command> [arg]
+
+commands:
+  set <theme>           apply a compiled theme across configured targets
+  list                  list all available global palettes
+  add-theme <file.lua>  add a global palette and compile for owned apps
+  remove-theme <theme>  remove a theme (if not currently active)
+  own-tpl <file.tpl>    register a template and compile all global palettes for it
+  disown-tpl <tpl-name> unregister a template and clean its compiled files
+  -h, --help            show this help message]])
+end
+
+local command = arg[1]
+local param = arg[2]
+
+if not command or command == "-h" or command == "--help" then
+	print_help()
+	os.exit(0)
+end
+
+-- list function
+if command == "list" then
+	local handle = io.popen(string.format('ls -1 "%s"/*.lua 2>/dev/null', env.THEMAN_PALETTES))
+	if handle then
+		for file in handle:lines() do
+			local name = file:match("([^/]+)%.lua$")
+			if name then
+				print(name)
+			end
+		end
+		handle:close()
+	end
+	os.exit(0)
+end
+
+-- Load config
+local apps = env.get_config("theman")
+
+if command == "set" then
+	if not param then
+		die("cannot set nil theme")
+	end
+	reload.reload_link(apps, param)
+elseif command == "add-theme" then
+	if not param then
+		die("specify a .lua palette file path")
+	end
+	paletteman.add(param, apps)
+elseif command == "remove-theme" then
+	if not param then
+		die("specify a theme name to remove")
+	end
+	paletteman.delete(param, apps)
+elseif command == "own-tpl" then
+	if not param then
+		die("specify a .tpl template file path")
+	end
+	tplman.own(param, apps)
+elseif command == "disown-tpl" then
+	if not param then
+		die("specify a template name to disown")
+	end
+	tplman.disown(param, apps)
+else
+	die("unknown command '" .. command .. "' (run 'theman --help')")
+end
