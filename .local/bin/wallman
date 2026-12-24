@@ -1,0 +1,96 @@
+#!/usr/bin/env lua
+
+local data_home = os.getenv("XDG_DATA_HOME") or (os.getenv("HOME") .. "/.local/share")
+package.path = data_home .. "/mansuit/lua/?.lua;" .. data_home .. "/mansuit/lua/?/init.lua;" .. package.path
+
+local env = require("env")
+local cfg = env.get_config("wallman", arg[3])
+
+local palette_dir = cfg.dest.palette
+local target_link = cfg.dest.target
+local pool_name = palette_dir:match("([^/]+)/*$") or "pool"
+
+local valid_exts = {
+	png = true,
+	jpg = true,
+	jpeg = true,
+	webp = true,
+	gif = true,
+	bmp = true,
+}
+
+local function is_image(name)
+	local ext = name:match("%.([^%.]+)$")
+	return ext and valid_exts[ext:lower()] or false
+end
+
+local function quote(str)
+	return "'" .. str:gsub("'", "'\\''") .. "'"
+end
+
+local function scan_palette(dir)
+	local handle = io.popen("ls -1 " .. quote(dir) .. " 2>/dev/null")
+	if not handle then
+		return {}
+	end
+
+	local files = {}
+	for line in handle:lines() do
+		if is_image(line) then
+			table.insert(files, line)
+		end
+	end
+	handle:close()
+	table.sort(files)
+	return files
+end
+
+local function cmd_list(mode)
+	for _, name in ipairs(scan_palette(palette_dir)) do
+		local full_path = palette_dir .. "/" .. name
+		if mode == "--rofi" then
+			io.write(string.format("%s\0icon\x1f%s\n", name, full_path))
+		elseif mode == "--path" then
+			io.write(full_path .. "\n")
+		else
+			io.write(name .. "\n")
+		end
+	end
+end
+
+local function cmd_set(name)
+	if not name or name == "" then
+		io.stderr:write("Usage: wallman set <filename>\n")
+		os.exit(1)
+	end
+
+	local full_src = palette_dir .. "/" .. name
+	local f = io.open(full_src, "r")
+	if not f then
+		io.stderr:write("wallman: file not found: " .. full_src .. "\n")
+		os.exit(1)
+	end
+	f:close()
+
+	local link_ok = os.execute(string.format("ln -sfn %s %s", quote(pool_name .. "/" .. name), quote(target_link)))
+	if link_ok ~= true and link_ok ~= 0 then
+		io.stderr:write("wallman: failed to update symlink: " .. target_link .. "\n")
+		os.exit(1)
+	end
+
+	if cfg.cmd and cfg.cmd ~= "" then
+		local run_cmd = cfg.cmd:find("%%s") and string.format(cfg.cmd, quote(target_link))
+			or (cfg.cmd .. " " .. quote(target_link))
+		os.execute(run_cmd)
+	end
+end
+
+local subcmd = arg[1]
+if subcmd == "list" then
+	cmd_list(arg[2])
+elseif subcmd == "set" then
+	cmd_set(arg[2])
+else
+	io.stderr:write("Usage:\n  wallman list [--rofi|--path]\n  wallman set <filename>\n")
+	os.exit(1)
+end

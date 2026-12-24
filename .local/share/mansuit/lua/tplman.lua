@@ -1,5 +1,5 @@
 local env = require("env")
-local palettman = require("palettman")
+local palettman = require("paletteman")
 
 local M = {}
 
